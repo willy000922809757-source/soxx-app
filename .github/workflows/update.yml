@@ -12,10 +12,12 @@
 name: update
 
 on:
-  # UTC 13–21 點涵蓋美股 09:30–16:00 ET 的夏令與冬令兩種情況；
-  # 真正是否在盤中由下面第一個步驟判斷，不在盤中就整個跳過。
+  # UTC 13–22 點涵蓋美股 09:30–16:00 ET 的夏令與冬令兩種情況，
+  # 並且一定要延伸到收盤之後 —— 只排到 16:00 ET 的話，最後一班是在
+  # 收盤那一刻開跑的，抓到的還是盤中價，網頁永遠看不到真正的收盤數字。
+  # 真正是否在時段內由下面第一個步驟判斷，不在時段內就整個跳過。
   schedule:
-    - cron: '*/20 13-21 * * 1-5'
+    - cron: '*/20 13-22 * * 1-5'
   workflow_dispatch:
   # 改了排程或網頁之後推上來，就自動跑一次驗證，不用手動按
   push:
@@ -42,7 +44,9 @@ jobs:
           DOW=$(TZ=America/New_York date +'%u')
           HM=$(TZ=America/New_York date +'%H%M')
           RUN=no
-          if [ "$DOW" -le 5 ] && [ "$HM" -ge "0925" ] && [ "$HM" -le "1615" ]; then RUN=yes; fi
+          # 上限放到 17:00 ET，這樣收盤後還會再跑 16:20 / 16:40 / 17:00 三班，
+          # 最終的收盤價一定會被抓到。
+          if [ "$DOW" -le 5 ] && [ "$HM" -ge "0925" ] && [ "$HM" -le "1700" ]; then RUN=yes; fi
           case "${{ github.event_name }}" in workflow_dispatch|push) RUN=yes ;; esac
           echo "run=$RUN" >> "$GITHUB_OUTPUT"
           echo "紐約時間 $(TZ=America/New_York date '+%F %H:%M %Z')　→　執行：$RUN"
