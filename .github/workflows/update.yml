@@ -75,23 +75,48 @@ jobs:
             any::lmtest, any::kableExtra, any::patchwork, any::scales, any::glmnet,
             any::jsonlite, any::curl, any::timeDate, any::readr
           cache-version: 1
+      # ── 診斷用：拆成一串小步驟。公開 repo 的「步驟名稱＋成功/失敗」可以
+      #    用公開 API 讀到，所以不必把任何 log 內容發布出去，看哪個字母斷掉就知道了。
+      - name: A　Rscript 在 PATH 上
+        if: steps.gate.outputs.run == 'yes'
+        run: 'which Rscript && Rscript --version'
 
-      - name: 跑模型
+      - name: B　R 跑得起來
+        if: steps.gate.outputs.run == 'yes'
+        run: 'Rscript -e "cat(R.version.string)"'
+
+      - name: C　rmarkdown 裝好了
+        if: steps.gate.outputs.run == 'yes'
+        run: 'Rscript -e "library(rmarkdown); cat(as.character(pandoc_version()))"'
+
+      - name: D　其他套件都裝好了
+        if: steps.gate.outputs.run == 'yes'
+        run: |
+          Rscript -e 'p <- c("knitr","tidyverse","zoo","sandwich","lmtest","kableExtra","patchwork","scales","glmnet","jsonlite","curl","timeDate","readr"); m <- p[!sapply(p, requireNamespace, quietly=TRUE)]; if (length(m)) stop(paste("missing:", paste(m, collapse=", "))); cat("all ok")'
+
+      - name: E　私有 repo 取下來了
         if: steps.gate.outputs.run == 'yes'
         working-directory: src
-        env:
-          LANG: C.UTF-8
-          LC_ALL: C.UTF-8
+        run: 'test -f tools/render.R && test -d webapp && ls tools/'
+
+      - name: F　找得到那份 Rmd
+        if: steps.gate.outputs.run == 'yes'
+        working-directory: src
+        env: { LANG: C.UTF-8, LC_ALL: C.UTF-8 }
+        run: |
+          Rscript -e 'f <- list.files(".", pattern="^5_5.*[.]rmd$", ignore.case=TRUE); cat(length(f)); if (length(f) != 1) quit(status=1)'
+
+      - name: G　跑模型（約 4 分鐘）
+        if: steps.gate.outputs.run == 'yes'
+        working-directory: src
+        env: { LANG: C.UTF-8, LC_ALL: C.UTF-8 }
+        run: 'Rscript tools/render.R'
+
+      - name: H　檢查產出
+        if: steps.gate.outputs.run == 'yes'
+        working-directory: src
         run: |
           set -eu
-          echo "--- 環境檢查 ---"
-          echo "pandoc: $(pandoc --version 2>&1 | head -1 || echo none)"
-          Rscript -e 'cat("R:", R.version.string, "\n"); cat("pandoc:", as.character(rmarkdown::pandoc_version()), "\n")'
-          ls -la | head -20
-          echo "--- 開始 render ---"
-          # Rmd 檔名有中文，不要寫進指令裡（locale 不對就會找不到檔案）。
-          # tools/render.R 是純 ASCII，自己用萬用字元去找。
-          Rscript tools/render.R
           test -s web/data.json || { echo "::error::data.json 沒有產生"; exit 1; }
           node -e 'const d=require("./web/data.json");
             if(!d.verdict||!d.series||!d.series.d.length){console.error("data.json 內容不完整");process.exit(1);}
