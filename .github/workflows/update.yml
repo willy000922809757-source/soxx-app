@@ -1,0 +1,107 @@
+# ════════════════════════════════════════════════════════════════════════
+#  這個檔案要放在「公開」repo（soxx-app）。
+#  它會去私有 repo 取原始碼與 CSV，在 GitHub 的機器上算完，
+#  只把「加密後」的結果發布到 GitHub Pages。公開 repo 跑 Actions 不計費。
+#
+#  需要的設定（都在公開 repo 的 Settings）：
+#    Secrets  → SRC_TOKEN      可讀私有 repo 的 fine-grained PAT（Contents: Read-only）
+#    Secrets  → DATA_PASSWORD  你在手機網頁上要輸入的密碼
+#    Variables→ SRC_REPO       私有 repo 名稱，例如 willy/soxx-source
+#    Pages    → Source 設成 "GitHub Actions"
+# ════════════════════════════════════════════════════════════════════════
+name: update
+
+on:
+  # UTC 13–21 點涵蓋美股 09:30–16:00 ET 的夏令與冬令兩種情況；
+  # 真正是否在盤中由下面第一個步驟判斷，不在盤中就整個跳過。
+  schedule:
+    - cron: '*/20 13-21 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: 現在是美股盤中嗎
+        id: gate
+        run: |
+          set -eu
+          DOW=$(TZ=America/New_York date +'%u')
+          HM=$(TZ=America/New_York date +'%H%M')
+          RUN=no
+          if [ "$DOW" -le 5 ] && [ "$HM" -ge "0925" ] && [ "$HM" -le "1615" ]; then RUN=yes; fi
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then RUN=yes; fi
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+          echo "紐約時間 $(TZ=America/New_York date '+%F %H:%M %Z')　→　執行：$RUN"
+
+      - name: 取出私有的原始碼與資料
+        if: steps.gate.outputs.run == 'yes'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.SRC_REPO }}
+          token: ${{ secrets.SRC_TOKEN }}
+          path: src
+
+      - uses: r-lib/actions/setup-r@v2
+        if: steps.gate.outputs.run == 'yes'
+        with: { r-version: '4.4.1', use-public-rspm: true }
+
+      - name: 安裝 R 套件（第一次約 10 分鐘，之後走快取約 1 分鐘）
+        if: steps.gate.outputs.run == 'yes'
+        uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          packages: >-
+            any::rmarkdown, any::knitr, any::tidyverse, any::zoo, any::sandwich,
+            any::lmtest, any::kableExtra, any::patchwork, any::scales, any::glmnet,
+            any::jsonlite, any::curl, any::timeDate, any::readr
+          cache-version: 1
+
+      - name: 跑模型
+        if: steps.gate.outputs.run == 'yes'
+        working-directory: src
+        run: |
+          set -eu
+          Rscript -e 'rmarkdown::render("5_5費半測試.rmd", output_file = "report.html", quiet = TRUE)'
+          test -s web/data.json || { echo "::error::data.json 沒有產生"; exit 1; }
+          node -e 'const d=require("./web/data.json");
+            if(!d.verdict||!d.series||!d.series.d.length){console.error("data.json 內容不完整");process.exit(1);}
+            console.log("資料截至", d.meta.asof, "／建議持股", d.verdict.pos_txt, "／", d.series.d.length, "個交易日");
+            // Yahoo 擋掉雲端 IP 時，R 會安靜地退回用 repo 裡的舊 CSV。這裡要吵。
+            if (d.meta.stale > 0) console.log("::warning::資料落後 " + d.meta.stale +
+              " 個交易日（截至 " + d.meta.asof + "，最近交易日 " + d.meta.ref_day +
+              "）。多半是抓不到即時行情、退回舊 CSV 了。網頁上會顯示紅色警告。");'
+
+      - name: 加密後組出網站
+        if: steps.gate.outputs.run == 'yes'
+        env:
+          DATA_PASSWORD: ${{ secrets.DATA_PASSWORD }}
+        run: |
+          set -eu
+          mkdir -p site
+          cp src/webapp/* site/
+          node src/tools/encrypt.mjs src/web/data.json site/data.enc
+          rm -f site/data.json          # 保險：明文絕對不上線
+          ls -l site
+
+      - uses: actions/configure-pages@v5
+        if: steps.gate.outputs.run == 'yes'
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.gate.outputs.run == 'yes'
+        with: { path: site }
+      - id: deploy
+        if: steps.gate.outputs.run == 'yes'
+        uses: actions/deploy-pages@v4
+
+      - name: 網址
+        if: steps.gate.outputs.run == 'yes'
+        run: echo "已發布：${{ steps.deploy.outputs.page_url }}"
