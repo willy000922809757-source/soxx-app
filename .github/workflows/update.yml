@@ -121,9 +121,12 @@ jobs:
         run: |
           set -eu
           test -s web/data.json || { echo "::error::data.json 沒有產生"; exit 1; }
+          # ⚠ 公開 repo 的 job log 任何人都讀得到，所以這裡只能印「日期」和「幾天份」，
+          #   絕對不要印建議持股、ŷ、寬度那些 —— 印出來就等於繞過加密。
           node -e 'const d=require("./web/data.json");
             if(!d.verdict||!d.series||!d.series.d.length){console.error("data.json 內容不完整");process.exit(1);}
-            console.log("資料截至", d.meta.asof, "／建議持股", d.verdict.pos_txt, "／", d.series.d.length, "個交易日");
+            console.log("::notice::資料截至 " + d.meta.asof + "（最近交易日 " + d.meta.ref_day +
+              "），共 " + d.series.d.length + " 個交易日");
             // Yahoo 擋掉雲端 IP 時，R 會安靜地退回用 repo 裡的舊 CSV。這裡要吵。
             if (d.meta.stale > 0) console.log("::warning::資料落後 " + d.meta.stale +
               " 個交易日（截至 " + d.meta.asof + "，最近交易日 " + d.meta.ref_day +
