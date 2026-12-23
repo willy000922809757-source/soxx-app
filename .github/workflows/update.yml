@@ -70,11 +70,14 @@ jobs:
         if: steps.gate.outputs.run == 'yes'
         uses: r-lib/actions/setup-r-dependencies@v2
         with:
+          # 這份清單是把 Rmd 裡所有 library() 和 pkg:: 掃過一遍得出來的。
+          # 少一個就會在 render 的前 1 秒內無聲死掉 —— TTR 和 car 就是這樣漏掉的。
           packages: >-
             any::rmarkdown, any::knitr, any::tidyverse, any::zoo, any::sandwich,
             any::lmtest, any::kableExtra, any::patchwork, any::scales, any::glmnet,
-            any::jsonlite, any::curl, any::timeDate, any::readr
-          cache-version: 1
+            any::jsonlite, any::curl, any::timeDate, any::readr,
+            any::TTR, any::car
+          cache-version: 2
       # ── 診斷用：拆成一串小步驟。公開 repo 的「步驟名稱＋成功/失敗」可以
       #    用公開 API 讀到，所以不必把任何 log 內容發布出去，看哪個字母斷掉就知道了。
       - name: A　Rscript 在 PATH 上
@@ -92,7 +95,7 @@ jobs:
       - name: D　其他套件都裝好了
         if: steps.gate.outputs.run == 'yes'
         run: |
-          Rscript -e 'p <- c("knitr","tidyverse","zoo","sandwich","lmtest","kableExtra","patchwork","scales","glmnet","jsonlite","curl","timeDate","readr"); m <- p[!sapply(p, requireNamespace, quietly=TRUE)]; if (length(m)) stop(paste("missing:", paste(m, collapse=", "))); cat("all ok")'
+          Rscript -e 'p <- c("knitr","tidyverse","zoo","sandwich","lmtest","kableExtra","patchwork","scales","glmnet","jsonlite","curl","timeDate","readr","TTR","car"); m <- p[!sapply(p, requireNamespace, quietly=TRUE)]; if (length(m)) stop(paste("missing:", paste(m, collapse=", "))); cat("all ok")'
 
       - name: E　私有 repo 取下來了
         if: steps.gate.outputs.run == 'yes'
