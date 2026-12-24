@@ -148,10 +148,21 @@ jobs:
         if: steps.gate.outputs.run == 'yes'
         env:
           DATA_PASSWORD: ${{ secrets.DATA_PASSWORD }}
+          DISPATCH_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
         run: |
           set -eu
           mkdir -p site
           cp src/webapp/* site/
+          # GitHub 的 cron 撐不起 15 分鐘的更新（實測一天只觸發一次、還晚三小時），
+          # 所以改由網頁自己叫重算。把「只能按重算」的金鑰塞進明文 JSON，
+          # 下一行就加密 —— 它只存在於 data.enc 裡面，沒有密碼拿不到。
+          # 權限僅 Actions: write，就算外流也只能觸發重算，讀不到任何東西。
+          # 沒設這個 secret 的話就跳過，網頁退回「手動按 Run workflow」。
+          node -e 'const fs=require("fs"), p="src/web/data.json";
+            const d=JSON.parse(fs.readFileSync(p,"utf8")), t=process.env.DISPATCH_TOKEN||"";
+            d.auto = t ? { repo: process.env.GITHUB_REPOSITORY, wf: "update.yml", token: t } : null;
+            fs.writeFileSync(p, JSON.stringify(d));
+            console.log(t ? "已注入重算金鑰（只會進到加密檔裡）" : "沒有 DISPATCH_TOKEN，網頁自動重算停用");'
           node src/tools/encrypt.mjs src/web/data.json site/data.enc
           rm -f site/data.json          # 保險：明文絕對不上線
           ls -l site
