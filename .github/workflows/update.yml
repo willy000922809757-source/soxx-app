@@ -162,7 +162,8 @@ jobs:
             const d=JSON.parse(fs.readFileSync(p,"utf8")), t=process.env.DISPATCH_TOKEN||"";
             d.auto = t ? { repo: process.env.GITHUB_REPOSITORY, wf: "update.yml", token: t } : null;
             fs.writeFileSync(p, JSON.stringify(d));
-            console.log(t ? "已注入重算金鑰（只會進到加密檔裡）" : "沒有 DISPATCH_TOKEN，網頁自動重算停用");'
+            console.log(t ? "::notice::網頁自動重算：已啟用（金鑰只進到加密檔裡）"
+                           : "::notice::網頁自動重算：未啟用（沒有設 DISPATCH_TOKEN）");'
           node src/tools/encrypt.mjs src/web/data.json site/data.enc
           rm -f site/data.json          # 保險：明文絕對不上線
           ls -l site
