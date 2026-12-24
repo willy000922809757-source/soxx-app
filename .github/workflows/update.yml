@@ -36,9 +36,12 @@ permissions:
   pages: write
   id-token: write
 
+# 同時只能有一個 Pages 部署。設 false 的話兩班撞在一起會有一班整個失敗
+# （實測 #11 被取消、#13 卡在 deploy-pages）。這個網站永遠只要「最新那一份」，
+# 所以讓後來的直接取代前面的：被取消的那班本來就會被新的蓋掉，不損失任何東西。
 concurrency:
   group: pages
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
