@@ -166,6 +166,13 @@ jobs:
                            : "::notice::網頁自動重算：未啟用（沒有設 DISPATCH_TOKEN）");'
           node src/tools/encrypt.mjs src/web/data.json site/data.enc
           rm -f site/data.json          # 保險：明文絕對不上線
+          # GitHub Pages 給 app.js / style.css 的是 Cache-Control: max-age=600，
+          # 改了程式之後使用者會載到舊版，看不到新功能。幫資源加上版本編號，
+          # 換了網址瀏覽器就沒得快取。index.html 自己最多舊 10 分鐘，
+          # 過了就會指向新編號，不必再叫人手動清快取。
+          STAMP=$(date -u +%Y%m%d%H%M%S)
+          sed -i "s|href=\"style.css\"|href=\"style.css?v=$STAMP\"|; s|src=\"app.js\"|src=\"app.js?v=$STAMP\"|" site/index.html
+          grep -o 'v=[0-9]*' site/index.html | head -2
           ls -l site
 
       - uses: actions/configure-pages@v5
