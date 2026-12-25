@@ -27,6 +27,11 @@ on:
     - cron: '2,17,32,47 13-19 * * 1-5'           # 盤中，每 15 分鐘（錯開整點）
     - cron: '3,13,23,33,43,53 20-22 * * 1-5'     # 收盤前後，每 10 分鐘密集重試
   workflow_dispatch:
+    inputs:
+      why:
+        description: '觸發來源：auto = 網頁自己判斷要更新，manual = 按了立即重算'
+        required: false
+        default: manual
   # 改了排程或網頁之後推上來，就自動跑一次驗證，不用手動按
   push:
     branches: [main]
@@ -61,6 +66,9 @@ jobs:
           case "${{ github.event_name }}" in workflow_dispatch|push) RUN=yes ;; esac
           echo "run=$RUN" >> "$GITHUB_OUTPUT"
           echo "紐約時間 $(TZ=America/New_York date '+%F %H:%M %Z')　→　執行：$RUN"
+          SRC="${{ github.event_name }}"
+          if [ "$SRC" = "workflow_dispatch" ]; then SRC="網頁（${{ github.event.inputs.why }}）"; fi
+          echo "::notice::觸發來源：$SRC"
 
       - name: 取出私有的原始碼與資料
         if: steps.gate.outputs.run == 'yes'
@@ -143,6 +151,10 @@ jobs:
             console.log("::notice::資料截至 " + d.meta.asof + "（" + (d.meta.intraday ? "盤中" : "收盤") +
               "，最近交易日 " + d.meta.ref_day + "），共 " + d.series.d.length + " 個交易日");
             // Yahoo 擋掉雲端 IP 時，R 會安靜地退回用 repo 裡的舊 CSV。這裡要吵。
+            // 寬度落後價格是另一種失敗：stale 只看價格，抓不到寬度時它是 0。
+            if (d.meta.br_lag > 0) console.log("::warning::市場寬度落後 " + d.meta.br_lag +
+              " 個交易日（寬度只到 " + d.meta.br_last + "，價格已到 " + d.meta.asof +
+              "）。即時計算失敗、退回舊檔了，這會讓建議算錯。");
             if (d.meta.stale > 0) console.log("::warning::資料落後 " + d.meta.stale +
               " 個交易日（截至 " + d.meta.asof + "，最近交易日 " + d.meta.ref_day +
               "）。多半是抓不到即時行情、退回舊 CSV 了。網頁上會顯示紅色警告。");'
